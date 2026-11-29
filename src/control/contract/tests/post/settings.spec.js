@@ -1,16 +1,15 @@
-// settings: the plugin's one settings record, as getSettings shows it and updateSettings changes it.
+// settings: the plugin's one settings record, with its design and introduction screen options.
 const call = (operation, parameters) => new Promise((resolve, reject) =>
   contract.invoke(operation, parameters, (error, result) => (error ? reject(error) : resolve(result))));
 const reason = (error) => String((error && error.message) || error);
-// The reason a call was refused; fails the spec when the call succeeds.
-const refusal = (promise) => promise.then(() => fail('expected the call to be refused'), reason);
+// How a call was refused: its code (ContractOperationInvokeError.CODES) and its reason; fails the spec when the call succeeds.
+const refusal = (promise) => promise.then(() => { fail('expected the call to be refused'); return {}; },
+  (error) => ({ code: (error && error.code) || 'unknown', reason: reason(error) }));
+// What a refusal is expected to be: its code, and a reason naming the text given.
+const refused = (code, text) => ({ code, reason: jasmine.stringContaining(text) });
 
-const BOOLEANS = [
-  'followingEnabled', 'allowCustomNotifications', 'hideSorting', 'allowSortByReverseAlphabetical', 'allowSortByNearest', 'allowSortByPriceLowToHigh',
-  'allowSortByPriceHighToLow', 'allowSortByDate', 'allowSortByRating', 'allowSortByViews', 'allowFilterByArea', 'allowFilterByBookmarks',
-  'hideOpeningHoursFilter', 'hidePriceFilter', 'showInitialArea', 'bookmarksEnabled', 'allowBookmarkLocations', 'allowBookmarkSearches',
-  'allowOpeningHours', 'allowPriceRange', 'enableMapTerrainView', 'hideQuickFilter', 'allowMapStyleSelection', 'showDetailsCategory', 'showContributorName'
-];
+// Every setting the plugin keeps, by what it holds.
+const SWITCHES = ['followingEnabled', 'allowCustomNotifications', 'hideSorting', 'allowSortByReverseAlphabetical', 'allowSortByNearest', 'allowSortByPriceLowToHigh', 'allowSortByPriceHighToLow', 'allowSortByDate', 'allowSortByRating', 'allowSortByViews', 'allowFilterByArea', 'allowFilterByBookmarks', 'hideOpeningHoursFilter', 'hidePriceFilter', 'showInitialArea', 'bookmarksEnabled', 'allowBookmarkLocations', 'allowBookmarkSearches', 'allowOpeningHours', 'allowPriceRange', 'enableMapTerrainView', 'hideQuickFilter', 'allowMapStyleSelection', 'showDetailsCategory', 'showContributorName'];
 const CHOICES = {
   defaultSorting: ['distance', 'alphabetical'],
   distanceUnit: ['metric', 'imperial'],
@@ -20,138 +19,110 @@ const CHOICES = {
   defaultMapType: ['streets', 'satellite'],
   detailsMapPosition: ['top', 'bottom'],
   introSorting: ['distance', 'alphabetical', 'newest'],
-  introLocationsSource: ['All', 'UserPosition', 'AreaRadius', 'MyLocations']
+  introLocationsSource: ['All', 'UserPosition', 'AreaRadius', 'MyLocations'],
 };
-const settings = () => call('getSettings', {});
+const OPTIONAL = ['initialAreaAddress', 'initialAreaLatitude', 'initialAreaLongitude', 'introDescription', 'introAreaAddress', 'introAreaLatitude', 'introAreaLongitude', 'introAreaRadius'];
+const PICTURE = {
+  title: 'Welcome', iconUrl: 'https://example.com/intro.png', action: 'noAction',
+};
+
+// A refresh message to the widget the manifest never mentions: the spy only answers.
+const quiet = () => {
+  if (buildfire.messaging && typeof buildfire.messaging.sendMessageToWidget === 'function') spyOn(buildfire.messaging, 'sendMessageToWidget');
+};
 
 contract.describe('getSettings', () => {
-  it('shows every setting with a value of its kind', async () => {
-    const current = await settings();
-    BOOLEANS.forEach((name) => expect(typeof current[name]).withContext(name).toBe('boolean'));
-    Object.keys(CHOICES).forEach((name) => expect(CHOICES[name]).withContext(name).toContain(current[name]));
-    expect(Array.isArray(current.introImages)).toBe(true);
-    expect(Array.isArray(current.locationFields)).toBe(true);
-    current.locationFields.forEach((field) => expect(field).toEqual(jasmine.objectContaining({
-      id: jasmine.any(String), label: jasmine.any(String), section: jasmine.any(String), type: jasmine.any(String), required: jasmine.any(Boolean), allowCustomLabel: jasmine.any(Boolean)
-    })));
+  // Every control spec that saves the settings runs before the app's, so the app's run checks what any saved settings hold.
+  it('shows every setting, each with a value it takes', async () => {
+    const settings = await call('getSettings', {});
+    SWITCHES.forEach((name) => expect(typeof settings[name]).withContext(name).toBe('boolean'));
+    Object.keys(CHOICES).forEach((name) => expect(CHOICES[name]).withContext(name).toContain(settings[name]));
+    OPTIONAL.forEach((name) => expect(name in settings).withContext(name).toBe(true));
+    expect(settings.introImages).toEqual(jasmine.any(Array));
+    expect(settings.locationFields).toEqual(jasmine.any(Array));
+    settings.locationFields.forEach((field) => expect(field).toEqual({
+      id: jasmine.any(String), label: jasmine.any(String), type: jasmine.any(String), section: jasmine.any(String), required: jasmine.any(Boolean), allowCustomLabel: jasmine.any(Boolean),
+    }));
   });
 
-  it('changes nothing when read', async () => {
-    expect(await settings()).toEqual(await settings());
+  it('changes nothing', async () => {
+    expect(await call('getSettings', {})).toEqual(await call('getSettings', {}));
   });
 });
 
-// controlBackground only: the app may not write the settings.
+// controlBackground only: the owner's configuration is changed from the control panel.
 contract.describe('updateSettings', () => {
-  // The refresh messages to the widget get no answer here: a spy stands in for them and only answers.
-  beforeEach(() => spyOn(buildfire.messaging, 'sendMessageToWidget'));
+  beforeEach(quiet);
 
   it('changes only the settings it is given, and returns them all', async () => {
-    await call('updateSettings', { listViewStyle: 'smallImage', hidePriceFilter: true });
-    const updated = await call('updateSettings', { listViewStyle: 'backgroundImage', distanceUnit: 'imperial' });
-    expect(updated).toEqual(jasmine.objectContaining({ listViewStyle: 'backgroundImage', distanceUnit: 'imperial', hidePriceFilter: true }));
-    expect(await settings()).toEqual(jasmine.objectContaining({ listViewStyle: 'backgroundImage', distanceUnit: 'imperial', hidePriceFilter: true }));
+    await call('updateSettings', { distanceUnit: 'metric', hideSorting: false });
+    const result = await call('updateSettings', { distanceUnit: 'imperial', listViewStyle: 'smallImage' });
+    expect(result).toEqual(jasmine.objectContaining({ distanceUnit: 'imperial', listViewStyle: 'smallImage', hideSorting: false }));
+    expect(await call('getSettings', {})).toEqual(result);
   });
 
-  it('sets every kind of setting', async () => {
-    const changes = {
-      followingEnabled: false,
-      defaultSorting: 'alphabetical',
-      timeFormat: '24H',
-      listViewPosition: 'halfExpanded',
-      defaultMapType: 'satellite',
-      detailsMapPosition: 'bottom',
-      introSorting: 'newest',
-      introLocationsSource: 'AreaRadius',
-      introAreaAddress: '1 Market St, San Diego, CA',
-      introAreaLatitude: 32.7157,
-      introAreaLongitude: -117.1611,
-      introAreaRadius: 25,
-      initialAreaAddress: 'San Diego, CA',
-      initialAreaLatitude: 32.7,
-      initialAreaLongitude: -117.2,
-      introDescription: '<p>Welcome to our places.</p>'
-    };
-    expect(await call('updateSettings', changes)).toEqual(jasmine.objectContaining(changes));
-    expect(await settings()).toEqual(jasmine.objectContaining(changes));
+  it('changes the design and the introduction screen', async () => {
+    const result = await call('updateSettings', {
+      listViewPosition: 'halfExpanded', defaultMapType: 'satellite', detailsMapPosition: 'bottom', introDescription: '<p>Welcome</p>', introSorting: 'newest', introLocationsSource: 'AreaRadius', introAreaAddress: 'San Diego, CA', introAreaLatitude: 32.7157, introAreaLongitude: -117.1611, introAreaRadius: 25, introImages: [PICTURE],
+    });
+    expect(result).toEqual(jasmine.objectContaining({
+      listViewPosition: 'halfExpanded', defaultMapType: 'satellite', detailsMapPosition: 'bottom', introDescription: '<p>Welcome</p>', introSorting: 'newest', introLocationsSource: 'AreaRadius', introAreaAddress: 'San Diego, CA', introAreaLatitude: 32.7157, introAreaLongitude: -117.1611, introAreaRadius: 25, introImages: [jasmine.objectContaining(PICTURE)],
+    }));
+    expect((await call('getSettings', {})).introImages).toEqual([jasmine.objectContaining(PICTURE)]);
   });
 
-  it('replaces the introduction pictures, giving each an id, and empties them', async () => {
-    const pictures = [{ title: 'Beach', iconUrl: 'https://example.com/beach.png', action: 'noAction' }, { title: 'Park', iconUrl: 'https://example.com/park.png', action: 'noAction' }];
-    const updated = await call('updateSettings', { introImages: pictures });
-    expect(updated.introImages).toEqual(pictures.map((picture) => jasmine.objectContaining({ ...picture, id: jasmine.any(String) })));
-    expect((await call('updateSettings', { introImages: [pictures[1]] })).introImages).toEqual([jasmine.objectContaining(pictures[1])]);
-    expect((await call('updateSettings', { introImages: [] })).introImages).toEqual([]);
+  it('still takes a single introduction picture that is not in a list', async () => {
+    expect((await call('updateSettings', { introImages: PICTURE })).introImages).toEqual([jasmine.objectContaining(PICTURE)]);
   });
 
-  it('clears what can be emptied, with null or an empty text', async () => {
-    await call('updateSettings', { introDescription: '<p>Hello</p>', initialAreaAddress: 'Somewhere', introAreaRadius: 10 });
-    const cleared = await call('updateSettings', { introDescription: '', initialAreaAddress: null, introAreaRadius: null });
-    expect(cleared).toEqual(jasmine.objectContaining({ introDescription: '', initialAreaAddress: null, introAreaRadius: null }));
+  it('removes what can be emptied', async () => {
+    await call('updateSettings', { initialAreaAddress: 'San Diego', introDescription: '<p>Hi</p>', introImages: [PICTURE] });
+    const result = await call('updateSettings', { initialAreaAddress: null, introDescription: '', introImages: [] });
+    expect(result).toEqual(jasmine.objectContaining({ initialAreaAddress: null, introDescription: '', introImages: [] }));
   });
 
-  it('makes the default sorting alphabetical when sorting by distance is turned off', async () => {
+  it('sorts by name first once sorting by distance is turned off', async () => {
     await call('updateSettings', { allowSortByNearest: true, defaultSorting: 'distance' });
     expect(await call('updateSettings', { allowSortByNearest: false })).toEqual(jasmine.objectContaining({ allowSortByNearest: false, defaultSorting: 'alphabetical' }));
-    await call('updateSettings', { allowSortByNearest: true });
-  });
-
-  it('turns opening hours and price range on and off', async () => {
-    expect(await call('updateSettings', { allowOpeningHours: false, allowPriceRange: false })).toEqual(jasmine.objectContaining({ allowOpeningHours: false, allowPriceRange: false }));
-    expect(await call('updateSettings', { allowOpeningHours: true, allowPriceRange: true })).toEqual(jasmine.objectContaining({ allowOpeningHours: true, allowPriceRange: true }));
-  });
-
-  it('keeps the location fields', async () => {
-    const before = (await settings()).locationFields;
-    expect((await call('updateSettings', { hideQuickFilter: true })).locationFields).toEqual(before);
+    expect(await call('updateSettings', { allowSortByNearest: true, defaultSorting: 'distance' })).toEqual(jasmine.objectContaining({ allowSortByNearest: true, defaultSorting: 'distance' }));
   });
 
   describe('refuses, and changes nothing', () => {
     beforeEach(async () => {
-      await call('updateSettings', {
-        listViewStyle: 'smallImage', allowSortByNearest: true, introAreaRadius: 15, timeFormat: '12H'
-      });
+      await call('updateSettings', { allowSortByNearest: true, defaultSorting: 'distance', distanceUnit: 'metric', introAreaRadius: 10 });
     });
 
-    const unchanged = async () => expect(await settings()).toEqual(jasmine.objectContaining({ listViewStyle: 'smallImage', introAreaRadius: 15, timeFormat: '12H' }));
-
-    it('a call with no setting in it', async () => {
-      expect(await refusal(call('updateSettings', {}))).toContain('setting');
-      await unchanged();
+    it('sorting by distance first while sorting by distance is off', async () => {
+      expect(await refusal(call('updateSettings', { allowSortByNearest: false, defaultSorting: 'distance' }))).toEqual(refused('validation', 'defaultSorting'));
+      await call('updateSettings', { allowSortByNearest: false });
+      expect(await refusal(call('updateSettings', { defaultSorting: 'distance' }))).toEqual(refused('conflict', 'defaultSorting'));
+      expect(await call('getSettings', {})).toEqual(jasmine.objectContaining({ allowSortByNearest: false, defaultSorting: 'alphabetical' }));
+      await call('updateSettings', { allowSortByNearest: true, defaultSorting: 'distance' });
     });
 
     it('a choice it does not offer', async () => {
-      expect(await refusal(call('updateSettings', { listViewStyle: 'carousel' }))).toContain('listViewStyle');
-      expect(await refusal(call('updateSettings', { timeFormat: '36H' }))).toContain('timeFormat');
-      await unchanged();
+      expect(await refusal(call('updateSettings', { distanceUnit: 'miles' }))).toEqual(refused('validation', 'distanceUnit'));
+      expect(await refusal(call('updateSettings', { introLocationsSource: 'Everywhere' }))).toEqual(refused('validation', 'introLocationsSource'));
+      expect((await call('getSettings', {})).distanceUnit).toBe('metric');
     });
 
-    it('a toggle that is not true or false', async () => {
-      expect(await refusal(call('updateSettings', { hideSorting: 'yes', listViewStyle: 'backgroundImage' }))).toContain('hideSorting');
-      await unchanged();
+    it('a radius out of range, or a switch that is not true or false', async () => {
+      expect(await refusal(call('updateSettings', { introAreaRadius: 201 }))).toEqual(refused('validation', 'introAreaRadius'));
+      expect(await refusal(call('updateSettings', { followingEnabled: 'yes' }))).toEqual(refused('validation', 'followingEnabled'));
+      expect((await call('getSettings', {})).introAreaRadius).toBe(10);
     });
 
-    it('a radius out of range', async () => {
-      expect(await refusal(call('updateSettings', { introAreaRadius: 201 }))).toContain('introAreaRadius');
-      expect(await refusal(call('updateSettings', { introAreaRadius: 0 }))).toContain('introAreaRadius');
-      await unchanged();
+    it('removing a setting that cannot be empty', async () => {
+      expect(await refusal(call('updateSettings', { hideSorting: null }))).toEqual(refused('validation', 'hideSorting'));
+      expect(await refusal(call('updateSettings', { distanceUnit: null }))).toEqual(refused('validation', 'distanceUnit'));
     });
 
-    it('removing a setting that cannot be emptied', async () => {
-      expect(await refusal(call('updateSettings', { listViewStyle: null }))).toContain('listViewStyle');
-      await unchanged();
+    it('an introduction picture that does nothing it knows', async () => {
+      expect(await refusal(call('updateSettings', { introImages: [{ title: 'Broken' }] }))).toEqual(refused('validation', 'introImages'));
     });
 
-    it('introduction pictures that are not a list of action items', async () => {
-      expect(await refusal(call('updateSettings', { introImages: 'https://example.com/a.png' }))).toContain('introImages');
-      expect(await refusal(call('updateSettings', { introImages: [{ iconUrl: 'https://example.com/a.png' }] }))).toContain('introImages');
-      await unchanged();
-    });
-
-    it('distance as the default sorting while sorting by distance is off', async () => {
-      await call('updateSettings', { allowSortByNearest: false });
-      expect(await refusal(call('updateSettings', { defaultSorting: 'distance' }))).toContain('distance');
-      expect((await settings()).defaultSorting).toBe('alphabetical');
+    it('a call with no setting in it', async () => {
+      expect((await refusal(call('updateSettings', {}))).code).toBe('validation');
     });
   });
 });

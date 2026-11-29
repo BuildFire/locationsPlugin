@@ -1,24 +1,28 @@
-// languageTexts: the texts of the Language tab, read from both sides and changed from the control panel.
+// languageTexts: the texts the app shows, such as button labels and messages.
 const call = (operation, parameters) => new Promise((resolve, reject) =>
   contract.invoke(operation, parameters, (error, result) => (error ? reject(error) : resolve(result))));
 
+// A refresh message to the widget, which nothing here answers: the spy only answers.
+const quiet = () => {
+  if (buildfire.messaging && typeof buildfire.messaging.sendMessageToWidget === 'function') spyOn(buildfire.messaging, 'sendMessageToWidget');
+};
+
 contract.describe('getLanguageTexts', () => {
-  it('shows the texts', async () => {
+  it('shows the texts the app shows', async () => {
     expect(await call('getLanguageTexts', {})).toEqual(jasmine.objectContaining({
-      texts: jasmine.arrayContaining([jasmine.objectContaining({ key: 'general.search', text: jasmine.any(String) })])
+      texts: jasmine.arrayContaining([jasmine.objectContaining({ key: 'general.search', text: jasmine.any(String) })]),
     }));
   });
 });
 
 contract.describe('updateLanguageText', () => {
-  // The refresh message to the widget gets no answer here: a spy stands in for it and only answers.
-  beforeEach(() => spyOn(buildfire.messaging, 'sendMessageToWidget'));
+  beforeEach(quiet);
 
-  it('changes a text', async () => {
-    expect(await call('updateLanguageText', { key: 'general.search', text: 'Find a place' })).toEqual(jasmine.objectContaining({ key: 'general.search', text: 'Find a place' }));
+  it('changes one text', async () => {
+    expect(await call('updateLanguageText', { key: 'general.findMore', text: 'See more' })).toEqual(jasmine.objectContaining({ key: 'general.findMore', text: 'See more' }));
   });
 
-  it('changes a text the app needs', async () => {
-    expect(await call('updateLanguageText', { key: 'general.price', text: 'Cost' })).toEqual(jasmine.objectContaining({ key: 'general.price', text: 'Cost' }));
+  it('changes another text', async () => {
+    expect(await call('updateLanguageText', { key: 'details.share', text: 'Send to a friend' })).toEqual(jasmine.objectContaining({ key: 'details.share', text: 'Send to a friend' }));
   });
 });

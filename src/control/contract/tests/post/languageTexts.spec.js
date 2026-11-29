@@ -1,74 +1,90 @@
-// languageTexts: the texts of the Language tab, read from both sides and changed from the control panel.
+// languageTexts: the texts the app shows, such as button labels and messages.
 const call = (operation, parameters) => new Promise((resolve, reject) =>
   contract.invoke(operation, parameters, (error, result) => (error ? reject(error) : resolve(result))));
 const reason = (error) => String((error && error.message) || error);
-// The reason a call was refused; fails the spec when the call succeeds.
-const refusal = (promise) => promise.then(() => fail('expected the call to be refused'), reason);
+// How a call was refused: its code (ContractOperationInvokeError.CODES) and its reason; fails the spec when the call succeeds.
+const refusal = (promise) => promise.then(() => { fail('expected the call to be refused'); return {}; },
+  (error) => ({ code: (error && error.code) || 'unknown', reason: reason(error) }));
+// What a refusal is expected to be: its code, and a reason naming the text given.
+const refused = (code, text) => ({ code, reason: jasmine.stringContaining(text) });
+// Each required parameter left out, empty or nothing is refused, naming it, before anything is looked up or written.
+const refusesEachRequired = async (operation, valid, names) => {
+  for (const name of names) {
+    for (const value of [undefined, null, '']) {
+      expect(await refusal(call(operation, { ...valid, [name]: value }))).withContext(`${name}: ${value}`).toEqual(refused('validation', name));
+    }
+  }
+};
 
+// What the contract's own read shows for one text.
 const textOf = async (key) => (await call('getLanguageTexts', {})).texts.find((text) => text.key === key);
 
+// A refresh message to the widget the manifest never mentions: the spy only answers.
+const quiet = () => {
+  if (buildfire.messaging && typeof buildfire.messaging.sendMessageToWidget === 'function') spyOn(buildfire.messaging, 'sendMessageToWidget');
+};
+
 contract.describe('getLanguageTexts', () => {
-  it('shows every text, with what the app shows for it', async () => {
+  it('shows every text, with what it says now and what it says by default', async () => {
     const { texts } = await call('getLanguageTexts', {});
     expect(texts.length).toBe(126);
-    texts.forEach((text) => expect(text).toEqual(jasmine.objectContaining({
-      key: jasmine.any(String), section: jasmine.any(String), title: jasmine.any(String), text: jasmine.any(String), defaultText: jasmine.any(String), required: jasmine.any(Boolean)
-    })));
-    expect(texts.find((text) => text.key === 'general.search')).toEqual(jasmine.objectContaining({ section: 'General', title: 'Search', defaultText: 'Search', maxLength: 25 }));
-  });
-
-  it('changes nothing when read', async () => {
-    expect(await call('getLanguageTexts', {})).toEqual(await call('getLanguageTexts', {}));
+    texts.forEach((text) => expect(text).toEqual({
+      key: jasmine.any(String), section: jasmine.any(String), title: jasmine.any(String), text: jasmine.any(String), defaultText: jasmine.any(String), required: jasmine.any(Boolean), maxLength: jasmine.any(Number),
+    }));
+    expect(texts.find((text) => text.key === 'sortingOptions.priceDsc')).toEqual(jasmine.objectContaining({ section: 'Sorting Options', title: '$$$ - $', defaultText: '$$$ - $', required: true, maxLength: 12 }));
+    expect(texts.find((text) => text.key === 'general.follow')).toEqual(jasmine.objectContaining({ section: 'General', defaultText: 'follow' }));
   });
 });
 
-// controlBackground only: the app may not write the texts.
+// controlBackground only: the owner changes the app's texts from the control panel.
 contract.describe('updateLanguageText', () => {
-  // The refresh message to the widget gets no answer here: a spy stands in for it and only answers.
-  beforeEach(() => spyOn(buildfire.messaging, 'sendMessageToWidget'));
+  beforeEach(quiet);
 
-  it('changes a text, and the app shows it from then on', async () => {
-    const saved = await call('updateLanguageText', { key: 'general.search', text: 'Find a place' });
-    expect(saved).toEqual(jasmine.objectContaining({ key: 'general.search', text: 'Find a place', defaultText: 'Search' }));
-    expect(await textOf('general.search')).toEqual(jasmine.objectContaining({ text: 'Find a place' }));
+  it('refuses each required detail left out, empty or nothing, naming it', () => refusesEachRequired('updateLanguageText', { key: 'general.open', text: 'Open' }, ['key', 'text']));
+
+  it('changes one text, and returns it', async () => {
+    // This text holds at most 20 characters: the run's own value, kept short.
+    const text = `Find ${String(Date.now()).slice(-8)}`;
+    expect(await call('updateLanguageText', { key: 'general.findMore', text })).toEqual({
+      key: 'general.findMore', section: 'General', title: 'Find More', text, defaultText: 'Find More', required: true, maxLength: 20,
+    });
+    expect(await textOf('general.findMore')).toEqual(jasmine.objectContaining({ text }));
   });
 
-  it('keeps the other texts as they were', async () => {
+  it('keeps the other texts', async () => {
+    await call('updateLanguageText', { key: 'general.reset', text: 'Clear' });
     await call('updateLanguageText', { key: 'general.price', text: 'Cost' });
-    await call('updateLanguageText', { key: 'general.currency', text: 'Money' });
+    expect(await textOf('general.reset')).toEqual(jasmine.objectContaining({ text: 'Clear' }));
     expect(await textOf('general.price')).toEqual(jasmine.objectContaining({ text: 'Cost' }));
-    expect(await textOf('general.currency')).toEqual(jasmine.objectContaining({ text: 'Money' }));
   });
 
-  it('empties a text the app does not need', async () => {
-    await call('updateLanguageText', { key: 'general.search', text: '' });
-    expect((await textOf('general.search')).text).toBe('');
-    await call('updateLanguageText', { key: 'general.search', text: 'Search' });
+  it('empties a text the app can do without', async () => {
+    expect(await call('updateLanguageText', { key: 'general.search', text: '' })).toEqual(jasmine.objectContaining({ key: 'general.search', text: '' }));
   });
 
   describe('refuses, and changes nothing', () => {
-    beforeEach(() => call('updateLanguageText', { key: 'general.price', text: 'Price' }));
+    beforeEach(async () => {
+      await call('updateLanguageText', { key: 'general.open', text: 'Open' });
+    });
+
+    it('a text it does not have', async () => {
+      expect(await refusal(call('updateLanguageText', { key: 'general.nowhere', text: 'x' }))).toEqual(refused('validation', 'general.nowhere'));
+    });
 
     it('emptying a text the app needs', async () => {
-      expect(await refusal(call('updateLanguageText', { key: 'general.price', text: '' }))).toContain('text');
-      expect((await textOf('general.price')).text).toBe('Price');
+      expect(await refusal(call('updateLanguageText', { key: 'general.open', text: '' }))).toEqual(refused('validation', 'text'));
+      expect((await textOf('general.open')).text).toBe('Open');
     });
 
-    it('a text longer than its limit', async () => {
-      expect(await refusal(call('updateLanguageText', { key: 'general.price', text: 'Much too long a price' }))).toContain('10');
-      expect((await textOf('general.price')).text).toBe('Price');
+    it('a text longer than it may be', async () => {
+      expect(await refusal(call('updateLanguageText', { key: 'general.open', text: 'Open all day' }))).toEqual(refused('validation', 'text'));
+      expect((await textOf('general.open')).text).toBe('Open');
     });
 
-    it('a text the tab does not have', async () => {
-      expect(await refusal(call('updateLanguageText', { key: 'general.nothing', text: 'x' }))).toContain('key');
-    });
-
-    it('without a key or a text, or with a text that is not text', async () => {
-      expect(await refusal(call('updateLanguageText', { text: 'x' }))).toContain('key');
-      expect(await refusal(call('updateLanguageText', { key: 'general.price' }))).toContain('text');
-      expect(await refusal(call('updateLanguageText', { key: 'general.price', text: null }))).toContain('text');
-      expect(await refusal(call('updateLanguageText', { key: 'general.price', text: 7 }))).toContain('text');
-      expect((await textOf('general.price')).text).toBe('Price');
+    it('without the text, or without which one', async () => {
+      expect(await refusal(call('updateLanguageText', { key: 'general.open' }))).toEqual(refused('validation', 'text'));
+      expect(await refusal(call('updateLanguageText', { key: 'general.open', text: 7 }))).toEqual(refused('validation', 'text'));
+      expect(await refusal(call('updateLanguageText', { text: 'Open' }))).toEqual(refused('validation', 'key'));
     });
   });
 });

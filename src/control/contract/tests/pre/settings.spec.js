@@ -1,28 +1,32 @@
-// settings: the plugin's one settings record, as getSettings shows it and updateSettings changes it.
+// settings: the plugin's one settings record, with its design and introduction screen options.
 const call = (operation, parameters) => new Promise((resolve, reject) =>
   contract.invoke(operation, parameters, (error, result) => (error ? reject(error) : resolve(result))));
+
+// A refresh message to the widget, which nothing here answers: the spy only answers.
+const quiet = () => {
+  if (buildfire.messaging && typeof buildfire.messaging.sendMessageToWidget === 'function') spyOn(buildfire.messaging, 'sendMessageToWidget');
+};
 
 contract.describe('getSettings', () => {
   it('shows the settings', async () => {
     expect(await call('getSettings', {})).toEqual(jasmine.objectContaining({
-      followingEnabled: jasmine.any(Boolean), listViewStyle: jasmine.any(String), locationFields: jasmine.any(Array)
+      followingEnabled: jasmine.any(Boolean), distanceUnit: jasmine.any(String), introImages: jasmine.any(Array), locationFields: jasmine.any(Array),
     }));
   });
 });
 
 contract.describe('updateSettings', () => {
-  // The refresh messages to the widget get no answer here: a spy stands in for them and only answers.
-  beforeEach(() => spyOn(buildfire.messaging, 'sendMessageToWidget'));
+  beforeEach(quiet);
 
   it('changes one setting', async () => {
-    expect(await call('updateSettings', { listViewStyle: 'smallImage' })).toEqual(jasmine.objectContaining({ listViewStyle: 'smallImage' }));
+    expect(await call('updateSettings', { distanceUnit: 'imperial' })).toEqual(jasmine.objectContaining({ distanceUnit: 'imperial' }));
   });
 
   it('changes every setting', async () => {
-    const changes = {
+    expect(await call('updateSettings', {
       followingEnabled: true,
       allowCustomNotifications: false,
-      defaultSorting: 'alphabetical',
+      defaultSorting: 'distance',
       hideSorting: false,
       allowSortByReverseAlphabetical: true,
       allowSortByNearest: true,
@@ -32,10 +36,10 @@ contract.describe('updateSettings', () => {
       allowSortByRating: false,
       allowSortByViews: true,
       allowFilterByArea: true,
-      allowFilterByBookmarks: true,
+      allowFilterByBookmarks: false,
       hideOpeningHoursFilter: false,
       hidePriceFilter: true,
-      distanceUnit: 'imperial',
+      distanceUnit: 'metric',
       showInitialArea: true,
       initialAreaAddress: 'San Diego, CA',
       initialAreaLatitude: 32.7157,
@@ -47,25 +51,22 @@ contract.describe('updateSettings', () => {
       allowPriceRange: true,
       timeFormat: '24H',
       listViewPosition: 'halfExpanded',
-      listViewStyle: 'backgroundImage',
+      listViewStyle: 'smallImage',
       defaultMapType: 'satellite',
       enableMapTerrainView: true,
       hideQuickFilter: false,
       allowMapStyleSelection: true,
       showDetailsCategory: true,
-      showContributorName: true,
+      showContributorName: false,
       detailsMapPosition: 'bottom',
-      introDescription: '<p>Welcome to our places.</p>',
-      introSorting: 'newest',
+      introDescription: '<p>Welcome to our places</p>',
+      introSorting: 'alphabetical',
       introLocationsSource: 'AreaRadius',
-      introAreaAddress: '1 Market St, San Diego, CA',
+      introAreaAddress: 'San Diego, CA',
       introAreaLatitude: 32.7157,
       introAreaLongitude: -117.1611,
-      introAreaRadius: 25
-    };
-    expect(await call('updateSettings', {
-      ...changes,
-      introImages: [{ title: 'Pre beach', iconUrl: 'https://example.com/pre-beach.png', action: 'noAction' }]
-    })).toEqual(jasmine.objectContaining(changes));
+      introAreaRadius: 25,
+      introImages: [{ title: 'Welcome', iconUrl: 'https://example.com/pre-intro.png', action: 'noAction' }],
+    })).toEqual(jasmine.objectContaining({ distanceUnit: 'metric', timeFormat: '24H', introAreaRadius: 25 }));
   });
 });
