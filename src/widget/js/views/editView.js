@@ -23,6 +23,7 @@ import introView from './introView';
 import constants from '../global/constants';
 import accessManager from '../accessManager';
 import customFieldsController from './components/customFields';
+import { createSearchBox } from '../../../shared/googleMaps/placesSearchBox';
 
 const localState = {
   pendingLocation: null,
@@ -471,11 +472,12 @@ const _addLocationCarousel = () => {
 const _initAddressAutocompleteField = (textfield) => {
   const { pendingLocation } = localState;
   const areaSearchTextField = document.querySelector(`#${textfield}`);
-  const autocomplete = new google.maps.places.SearchBox(
+  const autocomplete = createSearchBox(
     areaSearchTextField,
     {
       types: ["address"],
-    }
+    },
+    { followField: true }
   );
 
   // fix fast click is preventing touch on places list

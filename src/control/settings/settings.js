@@ -942,7 +942,8 @@ window.intiGoogleMap = () => {
     searchBoxElem,
     {
       types: ["address"],
-    }
+    },
+    { followField: true }
   );
 
   const geoCoder = new google.maps.Geocoder();

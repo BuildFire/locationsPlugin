@@ -42,7 +42,8 @@ window.initAreaRadiusMap = () => {
     areaAddressInput,
     {
       types: ["address"],
-    }
+    },
+    { followField: true }
   );
 
   const geoCoder = new google.maps.Geocoder();

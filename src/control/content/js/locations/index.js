@@ -1178,7 +1178,8 @@ window.intiMap = () => {
     addLocationControls.locationAddress,
     {
       types: ["address"],
-    }
+    },
+    { followField: true }
   );
 
   const geoCoder = new google.maps.Geocoder();

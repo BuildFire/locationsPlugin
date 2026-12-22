@@ -20,13 +20,19 @@ const PAC_CSS = [
   '.pac-placeholder { color: gray; }',
 ].join('\n');
 
+/** Google's rules for right-to-left languages: the same ones, with left and right swapped. */
+const mirror = (css) => css.replace(/\b(left|right)\b/g, (side) => (side === 'left' ? 'right' : 'left'));
+
 let styleElement = null;
 
-/** Adds the `.pac-*` styles to the page, once. */
+/**
+ * Adds the `.pac-*` styles to the page, once, before the page's own styles so those still win.
+ * @param {boolean} rtl whether the list reads from the right
+ */
 // eslint-disable-next-line import/prefer-default-export
-export const injectPacStyles = () => {
+export const injectPacStyles = (rtl) => {
   if (styleElement) return;
   styleElement = document.createElement('style');
-  styleElement.textContent = PAC_CSS;
-  document.head.appendChild(styleElement);
+  styleElement.textContent = rtl ? mirror(PAC_CSS) : PAC_CSS;
+  document.head.insertBefore(styleElement, document.head.firstChild);
 };

@@ -1,5 +1,6 @@
 import { injectPacStyles } from './pacStyles';
 import { MAPS_PATHS, getGoogleMapsKey } from './key';
+import { getSearchLanguage } from './language';
 
 /** Place fields read after a pick, the same ones the plugin reads from SearchBox's places. */
 const PLACE_FIELDS = ['location', 'viewport', 'formattedAddress'];
@@ -80,6 +81,31 @@ const appendMatchedText = (element, formattable) => {
   if (at < chars.length) element.appendChild(document.createTextNode(chars.slice(at).join('')));
 };
 
+/** What search boxes on one field share: a session token and the current event's requests. */
+const sharedByField = new WeakMap();
+
+const sharedOf = (input) => {
+  if (!sharedByField.has(input)) sharedByField.set(input, { sessionToken: null, requests: {} });
+  return sharedByField.get(input);
+};
+
+/**
+ * Sends a request once for all the search boxes on a field. A page can attach several to the same
+ * field; they handle each event one after another, and the first one's request serves the rest.
+ * @param {HTMLInputElement} input
+ * @param {string} name what is requested
+ * @param {function(): Promise} send
+ * @returns {Promise}
+ */
+const requestOnce = (input, name, send) => {
+  const { requests } = sharedOf(input);
+  if (!requests[name]) {
+    requests[name] = send();
+    setTimeout(() => { delete requests[name]; }, 0);
+  }
+  return requests[name];
+};
+
 /**
  * Address search on Places API (New) that stands in for `google.maps.places.SearchBox`:
  * same events and methods, Google's dropdown markup and classes, and the same keyboard and mouse.
@@ -90,26 +116,34 @@ export class PlacesSearchBox {
   /**
    * @param {HTMLInputElement} input the page's own search field
    * @param {{bounds: google.maps.LatLngBounds}} [options] SearchBox options: only `bounds` applies
+   * @param {{followField: boolean}} [extras] `followField` is for a field that also changes without
+   * typing. Focus then suggests places for a text the page filled in, Enter searches for it, and
+   * the list follows the field when the window changes size, as with SearchBox.
    */
-  constructor(input, options) {
+  constructor(input, options, extras) {
     this.input = input;
+    this.followField = !!(extras && extras.followField);
     this.mvc = new google.maps.MVCObject();
     this.places = undefined;
     this.predictions = [];
     this.selected = -1;
     this.typed = input.value;
-    this.sessionToken = null;
+    // The text the suggestions belong to, and the text of the last pick.
+    this.suggestedFor = null;
+    this.picked = '';
     this.suggestionsRequest = 0;
     this.placesRequest = 0;
     // Set by Escape: suggestions that arrive later are kept but not shown.
     this.dismissed = false;
-    // Whether the field was typed in since the page loaded or the last pick or search.
+    // Whether Enter has a text to search for: one typed since the last pick or search.
     this.edited = false;
     if (options && options.bounds) this.setBounds(options.bounds);
 
-    injectPacStyles();
+    const { placeholder, rtl } = getSearchLanguage();
+    injectPacStyles(rtl);
     input.classList.add('pac-target-input');
     input.setAttribute('autocomplete', 'off');
+    if (!input.hasAttribute('placeholder')) input.setAttribute('placeholder', placeholder);
     this.container = document.createElement('div');
     this.container.className = window.devicePixelRatio > 1 ? 'pac-container pac-logo hdpi' : 'pac-container pac-logo';
     this.container.style.display = 'none';
@@ -119,6 +153,7 @@ export class PlacesSearchBox {
     input.addEventListener('keydown', (event) => this.onKeyDown(event));
     input.addEventListener('focus', () => this.onFocus());
     input.addEventListener('blur', () => this.onBlur());
+    if (this.followField) window.addEventListener('resize', () => this.position());
   }
 
   /**
@@ -150,37 +185,59 @@ export class PlacesSearchBox {
     return this.places;
   }
 
-  /** Fetches suggestions for the typed text, one request per change. */
+  /** Typing asks for suggestions, and lets them show again after Escape. */
   onInput() {
+    this.dismissed = false;
+    this.suggest();
+  }
+
+  /** Fetches suggestions for the field's text, one request per change. */
+  suggest() {
     const { value } = this.input;
     this.typed = value;
-    this.dismissed = false;
     this.edited = true;
     this.suggestionsRequest += 1;
     if (!value) {
+      this.suggestedFor = value;
       this.setPredictions([]);
       return;
     }
-    if (!this.sessionToken) this.sessionToken = new google.maps.places.AutocompleteSessionToken();
-    const request = { input: value, sessionToken: this.sessionToken };
-    const bounds = this.getBounds();
-    if (bounds) request.locationBias = bounds;
     const requestId = this.suggestionsRequest;
-    google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions(request)
+    requestOnce(this.input, `suggestions ${value}`, () => this.fetchSuggestions(value))
       .then(({ suggestions }) => {
         if (requestId !== this.suggestionsRequest) return;
+        this.suggestedFor = value;
         this.setPredictions(suggestions.map((item) => item.placePrediction).filter(Boolean));
       })
       .catch((error) => {
         console.error(error);
-        if (requestId === this.suggestionsRequest) this.setPredictions([]);
+        if (requestId !== this.suggestionsRequest) return;
+        this.suggestedFor = null;
+        this.setPredictions([]);
       });
+  }
+
+  /**
+   * @param {string} text
+   * @returns {Promise<{suggestions: Array<google.maps.places.AutocompleteSuggestion>}>}
+   */
+  fetchSuggestions(text) {
+    const shared = sharedOf(this.input);
+    if (!shared.sessionToken) {
+      shared.sessionToken = new google.maps.places.AutocompleteSessionToken();
+    }
+    const request = { input: text, sessionToken: shared.sessionToken };
+    const bounds = this.getBounds();
+    if (bounds) request.locationBias = bounds;
+    return google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
   }
 
   /** Arrows move through the list and back to the typed text, Enter and Tab pick, Escape closes. */
   onKeyDown(event) {
-    // Keys that confirm or browse an input method's composition belong to the composition.
-    if (event.isComposing) return;
+    // Keys that confirm or browse an input method's composition belong to the composition. With
+    // `followField` only their key code (229) tells: a phone's keyboard can send a real Enter while
+    // the last word is still being composed.
+    if (event.isComposing && !this.followField) return;
     const open = this.isOpen();
     switch (event.keyCode) {
       case KEYS.DOWN:
@@ -216,9 +273,19 @@ export class PlacesSearchBox {
     }
   }
 
-  /** Shows the last suggestions again, without a new request. */
+  /**
+   * Shows the last suggestions again. With `followField`, any text but the last pick can also be
+   * searched with Enter, and gets suggestions of its own if the last ones were for another text.
+   */
   onFocus() {
     this.dismissed = false;
+    if (this.followField) {
+      const { value } = this.input;
+      this.edited = value !== this.picked;
+      if (!this.edited) return;
+      this.typed = value;
+      if (value !== this.suggestedFor) this.suggest();
+    }
     if (this.predictions.length) this.show();
   }
 
@@ -279,34 +346,44 @@ export class PlacesSearchBox {
     const prediction = this.predictions[index];
     if (!prediction) return;
     this.input.value = prediction.text.text;
+    this.picked = this.input.value;
     this.edited = false;
     this.suggestionsRequest += 1;
+    this.suggestedFor = null;
     this.setPredictions([]);
     // The place's first fetchFields carries the session token and ends the session.
-    this.sessionToken = null;
-    this.publishPlaces(prediction.toPlace().fetchFields({ fields: PLACE_FIELDS })
-      .then(({ place }) => [toLegacyPlace(place)]));
+    sharedOf(this.input).sessionToken = null;
+    const send = () => prediction.toPlace().fetchFields({ fields: PLACE_FIELDS })
+      .then(({ place }) => [toLegacyPlace(place)]);
+    this.publishPlaces(requestOnce(this.input, `place ${prediction.placeId}`, send));
   }
 
   /**
    * Enter with nothing highlighted: searches for the typed text and keeps its first result.
-   * As with SearchBox, only text typed since the last pick or search is searched.
+   * As with SearchBox, only text typed since the last pick or search is searched. With
+   * `followField`, if the page has changed the text since then, the typed text comes back instead.
    */
   search() {
     const query = this.input.value;
     this.suggestionsRequest += 1;
-    this.sessionToken = null;
+    sharedOf(this.input).sessionToken = null;
     this.hide();
+    if (this.followField && this.edited && query !== this.typed) {
+      this.input.value = this.typed;
+      this.edited = false;
+      return;
+    }
     if (!this.edited || !query.trim()) return;
     this.edited = false;
     const request = { textQuery: query, fields: ['id'] };
     const bias = textSearchBias(this.getBounds());
     if (bias) request.locationBias = bias;
-    this.publishPlaces(google.maps.places.Place.searchByText(request).then(({ places }) => {
+    const send = () => google.maps.places.Place.searchByText(request).then(({ places }) => {
       if (!places || !places.length) return [];
       return places[0].fetchFields({ fields: PLACE_FIELDS })
         .then(({ place }) => [toLegacyPlace(place)]);
-    }));
+    });
+    this.publishPlaces(requestOnce(this.input, `search ${query}`, send));
   }
 
   /**
@@ -333,18 +410,35 @@ export class PlacesSearchBox {
     return this.container.style.display !== 'none';
   }
 
-  /** Shows the list under the field, as wide as the field inside its borders, on whole pixels. */
+  /** Shows the list under the field. */
   show() {
+    this.position();
+    this.container.style.display = '';
+  }
+
+  /**
+   * Places the list under the field, as wide as the field inside its borders, on whole pixels.
+   * The list sits on the page, or in the body where the body is positioned, as in the widget: it
+   * then scrolls with the body's content.
+   */
+  position() {
     const { input, container } = this;
+    const { body } = document;
+    let scrollLeft = window.pageXOffset;
+    let scrollTop = window.pageYOffset;
+    if (window.getComputedStyle(body).position !== 'static') {
+      const bodyRect = body.getBoundingClientRect();
+      scrollLeft = body.scrollLeft - bodyRect.left;
+      scrollTop = body.scrollTop - bodyRect.top;
+    }
     const rect = input.getBoundingClientRect();
     const style = window.getComputedStyle(input);
     const borders = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
     const width = input.offsetWidth - borders;
     container.style.width = `${width}px`;
     container.style.position = 'absolute';
-    container.style.left = `${Math.round(rect.left + window.pageXOffset)}px`;
-    container.style.top = `${Math.round(rect.bottom + window.pageYOffset)}px`;
-    container.style.display = '';
+    container.style.left = `${Math.round(rect.left + scrollLeft)}px`;
+    container.style.top = `${Math.round(rect.bottom + scrollTop)}px`;
   }
 
   /** Hides the list and drops the highlight; the suggestions stay for the next focus. */
@@ -361,10 +455,11 @@ export class PlacesSearchBox {
  * this file's `PlacesSearchBox` on the new key, Google's `SearchBox` otherwise.
  * @param {HTMLInputElement} input
  * @param {Object} [options] SearchBox options
+ * @param {{followField: boolean}} [extras] extras for `PlacesSearchBox`; Google's needs none
  * @returns {PlacesSearchBox|google.maps.places.SearchBox}
  */
-export const createSearchBox = (input, options) => {
+export const createSearchBox = (input, options, extras) => {
   const choice = getGoogleMapsKey();
-  if (choice && choice.path === MAPS_PATHS.NEW) return new PlacesSearchBox(input, options);
+  if (choice && choice.path === MAPS_PATHS.NEW) return new PlacesSearchBox(input, options, extras);
   return new google.maps.places.SearchBox(input, options);
 };
