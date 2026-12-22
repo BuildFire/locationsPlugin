@@ -128,7 +128,7 @@ export class PlacesSearchBox {
     this.predictions = [];
     this.selected = -1;
     this.typed = input.value;
-    // The text the suggestions belong to, and the text of the last pick.
+    // What the suggestions answer (see `suggestionsKey`), and the text of the last pick.
     this.suggestedFor = null;
     this.picked = '';
     this.suggestionsRequest = 0;
@@ -191,22 +191,28 @@ export class PlacesSearchBox {
     this.suggest();
   }
 
+  /** @returns {string} what suggestions depend on: a text and the area they are biased to */
+  suggestionsKey(text) {
+    return `${text} ${this.getBounds()}`;
+  }
+
   /** Fetches suggestions for the field's text, one request per change. */
   suggest() {
     const { value } = this.input;
+    const key = this.suggestionsKey(value);
     this.typed = value;
     this.edited = true;
     this.suggestionsRequest += 1;
     if (!value) {
-      this.suggestedFor = value;
+      this.suggestedFor = key;
       this.setPredictions([]);
       return;
     }
     const requestId = this.suggestionsRequest;
-    requestOnce(this.input, `suggestions ${value}`, () => this.fetchSuggestions(value))
+    requestOnce(this.input, `suggestions ${key}`, () => this.fetchSuggestions(value))
       .then(({ suggestions }) => {
         if (requestId !== this.suggestionsRequest) return;
-        this.suggestedFor = value;
+        this.suggestedFor = key;
         this.setPredictions(suggestions.map((item) => item.placePrediction).filter(Boolean));
       })
       .catch((error) => {
@@ -275,7 +281,7 @@ export class PlacesSearchBox {
 
   /**
    * Shows the last suggestions again. With `followField`, any text but the last pick can also be
-   * searched with Enter, and gets suggestions of its own if the last ones were for another text.
+   * searched with Enter, and gets new suggestions if the last ones were for another text or area.
    */
   onFocus() {
     this.dismissed = false;
@@ -284,7 +290,7 @@ export class PlacesSearchBox {
       this.edited = value !== this.picked;
       if (!this.edited) return;
       this.typed = value;
-      if (value !== this.suggestedFor) this.suggest();
+      if (this.suggestionsKey(value) !== this.suggestedFor) this.suggest();
     }
     if (this.predictions.length) this.show();
   }

@@ -91,7 +91,7 @@ const RELATED = {
   bs: 'hr-BA',
   da: 'fo',
   de: 'gsw lb rm',
-  en: 'az-Arab bs-Cyrl kk-Arab ku-Arab mn-Mong ms-Arab pa-Arab uz-Arab',
+  en: 'az-Arab bs-Cyrl kk-Arab ku-Arab mn-Mong ms-Arab pa-Arab pa-Aran uz-Arab',
   es: 'ay gn qu',
   et: 'vro',
   fil: 'ceb',
@@ -114,7 +114,8 @@ const RELATED = {
 
 const AMERICAS = '003 005 013 029 419 AG AI AN AR AW BB BL BM BO BQ BR BS BV BZ CA CL CO CR CU CW DM DO EC FK GD GF GL GP GS GT GY HN HT JM KN KY LC MF MQ MS MX NI PA PE PM PR PY SR SV SX TC TT US UY VC VE VG VI';
 
-const RTL_SCRIPTS = 'Adlm Arab Hebr Nkoo Rohg Syrc Thaa';
+/** Safari puts Urdu in `Aran`, the Arabic script's Nastaliq style, where Chrome says `Arab`. */
+const RTL_SCRIPTS = 'Adlm Arab Aran Hebr Nkoo Rohg Syrc Thaa';
 
 const has = (list, item) => list.split(' ').includes(item);
 
