@@ -101,6 +101,10 @@ export class PlacesSearchBox {
     this.sessionToken = null;
     this.suggestionsRequest = 0;
     this.placesRequest = 0;
+    // Set by Escape: suggestions that arrive later are kept but not shown.
+    this.dismissed = false;
+    // Whether the field was typed in since the page loaded or the last pick or search.
+    this.edited = false;
     if (options && options.bounds) this.setBounds(options.bounds);
 
     injectPacStyles();
@@ -114,7 +118,7 @@ export class PlacesSearchBox {
     input.addEventListener('input', () => this.onInput());
     input.addEventListener('keydown', (event) => this.onKeyDown(event));
     input.addEventListener('focus', () => this.onFocus());
-    input.addEventListener('blur', () => this.hide());
+    input.addEventListener('blur', () => this.onBlur());
   }
 
   /**
@@ -150,6 +154,8 @@ export class PlacesSearchBox {
   onInput() {
     const { value } = this.input;
     this.typed = value;
+    this.dismissed = false;
+    this.edited = true;
     this.suggestionsRequest += 1;
     if (!value) {
       this.setPredictions([]);
@@ -182,7 +188,10 @@ export class PlacesSearchBox {
         event.preventDefault();
         const count = this.predictions.length;
         if (!count) return;
-        if (!open) this.show();
+        if (!open) {
+          this.dismissed = false;
+          this.show();
+        }
         // Positions run from -1 (the typed text) to count - 1, and wrap around.
         const step = event.keyCode === KEYS.DOWN ? 1 : -1;
         this.select(((this.selected + 1 + step + count + 1) % (count + 1)) - 1);
@@ -196,6 +205,9 @@ export class PlacesSearchBox {
         if (open && this.selected >= 0) this.pick(this.selected);
         break;
       case KEYS.ESCAPE:
+        // Suggestions still on their way stay hidden too, until the text changes,
+        // an arrow opens the list or the field gets focus again.
+        this.dismissed = true;
         if (!open) return;
         if (this.selected >= 0) this.select(-1);
         this.hide();
@@ -206,10 +218,20 @@ export class PlacesSearchBox {
 
   /** Shows the last suggestions again, without a new request. */
   onFocus() {
+    this.dismissed = false;
     if (this.predictions.length) this.show();
   }
 
-  /** Replaces the list, and shows it while the field has focus and there is something to show. */
+  /** Leaving the field picks the highlighted suggestion, as SearchBox does, or closes the list. */
+  onBlur() {
+    if (this.isOpen() && this.selected >= 0) this.pick(this.selected);
+    else this.hide();
+  }
+
+  /**
+   * Replaces the list, and shows it while the field has focus, there is something to show and
+   * Escape hasn't dismissed it.
+   */
   setPredictions(predictions) {
     this.predictions = predictions;
     this.selected = -1;
@@ -217,7 +239,7 @@ export class PlacesSearchBox {
     predictions.forEach((prediction, index) => {
       this.container.appendChild(this.renderItem(prediction, index));
     });
-    if (predictions.length && document.activeElement === this.input) this.show();
+    if (predictions.length && document.activeElement === this.input && !this.dismissed) this.show();
     else this.hide();
   }
 
@@ -257,6 +279,7 @@ export class PlacesSearchBox {
     const prediction = this.predictions[index];
     if (!prediction) return;
     this.input.value = prediction.text.text;
+    this.edited = false;
     this.suggestionsRequest += 1;
     this.setPredictions([]);
     // The place's first fetchFields carries the session token and ends the session.
@@ -265,13 +288,17 @@ export class PlacesSearchBox {
       .then(({ place }) => [toLegacyPlace(place)]));
   }
 
-  /** Enter with nothing highlighted: searches for the typed text and keeps its first result. */
+  /**
+   * Enter with nothing highlighted: searches for the typed text and keeps its first result.
+   * As with SearchBox, only text typed since the last pick or search is searched.
+   */
   search() {
     const query = this.input.value;
     this.suggestionsRequest += 1;
     this.sessionToken = null;
     this.hide();
-    if (!query.trim()) return;
+    if (!this.edited || !query.trim()) return;
+    this.edited = false;
     const request = { textQuery: query, fields: ['id'] };
     const bias = textSearchBias(this.getBounds());
     if (bias) request.locationBias = bias;
@@ -283,18 +310,22 @@ export class PlacesSearchBox {
   }
 
   /**
-   * Fires `places_changed` with the places of the latest pick or search.
-   * A failed request is logged and changes nothing.
+   * Fires `places_changed` with the places of the latest pick or search. A failed request is
+   * logged and fires it with no places, as SearchBox does when Google refuses its text search.
    * @param {Promise<Array<Object>>} placesPromise
    */
   publishPlaces(placesPromise) {
     this.placesRequest += 1;
     const requestId = this.placesRequest;
-    placesPromise.then((places) => {
+    const publish = (places) => {
       if (requestId !== this.placesRequest) return;
       this.places = places;
       google.maps.event.trigger(this, 'places_changed');
-    }, (error) => console.error(error));
+    };
+    placesPromise.then(publish, (error) => {
+      console.error(error);
+      publish([]);
+    });
   }
 
   /** @returns {boolean} whether the list is showing */
