@@ -13,6 +13,8 @@ import DialogComponent from './js/ui/dialog/dialog';
 import Locations from '../../widget/js/global/repository/Locations';
 import { getDisplayName } from './js/util/helpers';
 import { isCameraControlVersion } from '../../shared/utils/mapUtils';
+import { loadGoogleMapsKey } from '../../shared/googleMaps/key';
+import { createSearchBox } from '../../shared/googleMaps/placesSearchBox';
 import initLocationFields from './js/pages/locationFields';
 import initLocationSettings from './js/pages/locationSettings';
 
@@ -936,7 +938,7 @@ window.intiGoogleMap = () => {
   const map = new google.maps.Map(document.getElementById("location-map"), options);
   state.map = map;
 
-  const autocomplete = new google.maps.places.SearchBox(
+  const autocomplete = createSearchBox(
     searchBoxElem,
     {
       types: ["address"],
@@ -1019,7 +1021,7 @@ window.intiGoogleMap = () => {
 };
 
 const loadMap = () => {
-  buildfire.getContext((error, context) => {
+  loadGoogleMapsKey().then((choice) => {
     function setGoogleMapsScript(key) {
       const docHead = document.getElementsByTagName("head");
       const mapScript = document.getElementById("googleScript");
@@ -1032,7 +1034,7 @@ const loadMap = () => {
       docHead[0].appendChild(scriptEl);
     }
 
-    setGoogleMapsScript(context.apiKeys.googleMapKey);
+    setGoogleMapsScript(choice.key);
   });
 };
 
@@ -1201,6 +1203,7 @@ const triggerWidgetOnDesignUpdate = () => {
 };
 
 const init = () => {
+  loadGoogleMapsKey();
   getSettings();
 };
 

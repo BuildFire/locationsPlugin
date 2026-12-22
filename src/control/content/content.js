@@ -1,7 +1,7 @@
-import buildfire from 'buildfire';
 import authManager from '../../UserAccessControl/authManager';
 import Analytics from '../../utils/analytics';
 import { locationsAiSeeder } from './js/locations';
+import { loadGoogleMapsKey } from '../../shared/googleMaps/key';
 
 import './js/categories';
 import './js/locations';
@@ -20,8 +20,8 @@ const createLoadingState = () => {
 
 const validateGoogleApiKey = () => {
   const googleApiKeyMessage = document.getElementById('google-api-key-message');
-  buildfire.getContext((error, context) => {
-    if (!context.apiKeys.googleMapKey) {
+  loadGoogleMapsKey().then(({ key }) => {
+    if (!key) {
       googleApiKeyMessage.classList.remove('hidden');
     } else {
       googleApiKeyMessage.classList.add('hidden');

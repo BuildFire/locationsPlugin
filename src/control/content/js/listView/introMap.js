@@ -1,6 +1,8 @@
 /* eslint-disable max-len */
 import state from "../../state";
 import { isCameraControlVersion } from "../../../../shared/utils/mapUtils";
+import { loadGoogleMapsKey } from "../../../../shared/googleMaps/key";
+import { createSearchBox } from "../../../../shared/googleMaps/placesSearchBox";
 import constants from "../../../../widget/js/global/constants";
 
 const convertMileToMeter = (distanceInMiles) => {
@@ -36,7 +38,7 @@ window.initAreaRadiusMap = () => {
   const map = new google.maps.Map(document.getElementById("local-area-map"), options);
   state.map = map;
 
-  const autocomplete = new google.maps.places.SearchBox(
+  const autocomplete = createSearchBox(
     areaAddressInput,
     {
       types: ["address"],
@@ -188,8 +190,8 @@ const loadAreaRadiusMap = () => {
   if (state.settings.introductoryListView.searchOptions.mode && state.settings.introductoryListView.searchOptions.mode === constants.SearchLocationsModes.MyLocations) {
     locationSourceNote?.classList?.remove('hidden');
   }
-  buildfire.getContext((error, context) => {
-    setGoogleMapsScript(context.apiKeys.googleMapKey);
+  loadGoogleMapsKey().then(({ key }) => {
+    setGoogleMapsScript(key);
   });
 };
 
