@@ -24,6 +24,8 @@ import Category from "../../../../widget/js/global/data/Category";
 import { validateOpeningHoursDuplication } from '../../../../shared/utils';
 import constants from '../../../../widget/js/global/constants';
 import { isCameraControlVersion } from "../../../../shared/utils/mapUtils";
+import { loadGoogleMapsKey } from "../../../../shared/googleMaps/key";
+import { createSearchBox } from "../../../../shared/googleMaps/placesSearchBox";
 import locationCustomFieldsController from "./customFields";
 
 const breadcrumbsSelector = document.querySelector("#breadcrumbs");
@@ -1172,11 +1174,12 @@ window.intiMap = () => {
   const map = new google.maps.Map(document.getElementById("location-map"), options);
   state.map = map;
 
-  const autocomplete = new google.maps.places.SearchBox(
+  const autocomplete = createSearchBox(
     addLocationControls.locationAddress,
     {
       types: ["address"],
-    }
+    },
+    { followField: true }
   );
 
   const geoCoder = new google.maps.Geocoder();
@@ -1249,7 +1252,7 @@ window.intiMap = () => {
 };
 
 const loadMap = () => {
-  buildfire.getContext((error, context) => {
+  loadGoogleMapsKey().then((choice) => {
     function setGoogleMapsScript(key) {
       const docHead = document.getElementsByTagName("head");
       const mapScript = document.getElementById("googleScript");
@@ -1262,7 +1265,7 @@ const loadMap = () => {
       docHead[0].appendChild(scriptEl);
     }
 
-    setGoogleMapsScript(context.apiKeys.googleMapKey);
+    setGoogleMapsScript(choice.key);
   });
 };
 

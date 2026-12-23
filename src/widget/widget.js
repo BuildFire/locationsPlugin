@@ -32,6 +32,8 @@ import { generateUUID } from './js/global/helpers';
 import Analytics from '../utils/analytics';
 import '../shared/strings';
 import stringsConfig from '../shared/stringsConfig';
+import { loadGoogleMapsKey } from '../shared/googleMaps/key';
+import { createSearchBox } from '../shared/googleMaps/placesSearchBox';
 import editView from './js/views/editView';
 import mapView from './js/views/mapView';
 import introView from './js/views/introView';
@@ -742,11 +744,12 @@ const showMapView = () => {
 
 const initAreaAutocompleteField = (textfield, callback) => {
   const areaSearchTextField = document.querySelector(`#${textfield}`);
-  const autocomplete = new google.maps.places.SearchBox(
+  const autocomplete = createSearchBox(
     areaSearchTextField,
     {
       types: ["address"],
-    }
+    },
+    { followField: true }
   );
 
   // fix fast click is preventing touch on places list
@@ -1233,21 +1236,21 @@ const setLocationsDistance = () => {
 };
 
 const initGoogleMapsSDK = () => {
-  const { apiKeys } = buildfire.getContext();
-  const { googleMapKey } = apiKeys;
-  const script = document.createElement('script');
-  script.type = 'text/javascript';
-  script.src = `https://maps.googleapis.com/maps/api/js?v=weekly${googleMapKey ? `&key=${googleMapKey}` : ''}&libraries=places,marker&callback=googleMapOnLoad`;
-  script.onload = () => {
-    console.info('Successfully loaded Google\'s Maps SDK.');
-  };
-  script.onerror = () => {
-    buildfire.dialog.alert({
-      title: "Error",
-      message: "Failed to load map.",
-    });
-  };
-  document.head.appendChild(script);
+  loadGoogleMapsKey().then(({ key }) => {
+    const script = document.createElement('script');
+    script.type = 'text/javascript';
+    script.src = `https://maps.googleapis.com/maps/api/js?v=weekly${key ? `&key=${key}` : ''}&libraries=places,marker&callback=googleMapOnLoad`;
+    script.onload = () => {
+      console.info('Successfully loaded Google\'s Maps SDK.');
+    };
+    script.onerror = () => {
+      buildfire.dialog.alert({
+        title: "Error",
+        message: "Failed to load map.",
+      });
+    };
+    document.head.appendChild(script);
+  });
 };
 
 const handleCPSync = (message) => {

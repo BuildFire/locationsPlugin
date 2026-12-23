@@ -24,6 +24,7 @@ import {
 } from '../util/forms';
 import constants from '../global/constants';
 import customFieldsController from './components/customFields';
+import { createSearchBox } from '../../../shared/googleMaps/placesSearchBox';
 
 export default {
   get _defaultFieldsInfo() {
@@ -705,11 +706,12 @@ export default {
   },
   _handleAddressInput() {
     const addressInput = this._querySelect('#locationAddressTextField input');
-    const autocomplete = new google.maps.places.SearchBox(
+    const autocomplete = createSearchBox(
       addressInput,
       {
         types: ["address"],
-      }
+      },
+      { followField: true }
     );
 
     // fix fast click is preventing touch on places list
